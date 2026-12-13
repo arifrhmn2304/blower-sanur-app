@@ -20,7 +20,7 @@ export default function AuthBrandPanel() {
     <section className="auth-brand" aria-label="Tentang Blower Sanur">
       <div className="auth-brand-badge">
         <span className="auth-brand-dot" />
-        Layanan sewa blower · Sanur, Collection
+        Layanan sewa blower · Sanur Collection
       </div>
 
       <ul className="auth-brand-features">

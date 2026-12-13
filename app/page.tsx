@@ -15,7 +15,6 @@ import {
   Info,
   KeyRound,
   LayoutDashboard,
-  Lock,
   LogOut,
   MapPin,
   Pencil,
@@ -43,7 +42,7 @@ import BrandMark from '../components/BrandMark';
 const NAV_ITEMS = [
   { id: 'pengeluaran', label: 'Pengeluaran', icon: Receipt },
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { id: 'form', label: 'Home', icon: ClipboardList },
+  { id: 'form', label: 'Order', icon: ClipboardList },
   { id: 'vendor', label: 'Vendor', icon: Users },
   { id: 'riwayat', label: 'Riwayat', icon: Clock },
 ];
@@ -54,6 +53,7 @@ export default function Home() {
   const [userRole, setUserRole] = useState<string | null>(null);
   const [theme, setTheme] = useState<'light' | 'dark'>('dark');
   const [pinOwner, setPinOwner] = useState('');
+  const [pinError, setPinError] = useState(false);
   const [showPassModal, setShowPassModal] = useState(false);
   const [activeTab, setActiveTab] = useState('form');
 
@@ -70,7 +70,12 @@ export default function Home() {
     setToasts((prev) => [...prev, { id, message, type }]);
     setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3400);
+    }, 1000);
+  };
+
+  // Klik di luar kartu modal menutupnya (klik di dalam tidak).
+  const closeOnBackdrop = (event: React.MouseEvent<HTMLDivElement>, close: () => void) => {
+    if (event.target === event.currentTarget) close();
   };
 
   const [selectedKurir, setSelectedKurir] = useState('');
@@ -125,28 +130,56 @@ export default function Home() {
     return () => unsubscribe();
   }, []);
 
+  // ESC menutup modal yang terbuka (berurutan dari yang paling dalam).
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      if (showEditModal) { setShowEditModal(false); return; }
+      if (showPelunasanKurir) { setShowPelunasanKurir(false); return; }
+      if (showVendorModal) { setShowVendorModal(false); return; }
+      if (showDetailKurir) { setShowDetailKurir(false); return; }
+      if (showConfirmHapus) { setShowConfirmHapus(false); return; }
+      if (showPassModal) { setShowPassModal(false); setPinOwner(''); setPinError(false); }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showEditModal, showPelunasanKurir, showVendorModal, showDetailKurir, showConfirmHapus, showPassModal]);
+
   const handlePilihRole = (role: string) => {
     if (role === 'KARYAWAN') {
       setUserRole('KARYAWAN');
       localStorage.setItem('userRole', 'KARYAWAN');
       showToast('Masuk sebagai Karyawan', 'success');
     } else if (role === 'OWNER') {
+      setPinError(false);
+      setPinOwner('');
       setShowPassModal(true);
     }
   };
 
-  const handleVerifikasiPIN = () => {
-    if (pinOwner === '212121') {
+  const handleVerifikasiPIN = (kode: string = pinOwner) => {
+    if (kode === '212121') {
       setUserRole('OWNER');
       localStorage.setItem('userRole', 'OWNER');
       setShowPassModal(false);
       setPinOwner('');
+      setPinError(false);
       showToast('Berhasil masuk sebagai Owner!', 'success');
     } else {
+      setPinError(true);
       showToast('PIN Owner salah!', 'error');
       setPinOwner('');
     }
   };
+
+  // PIN 6 digit langsung diverifikasi — tidak perlu menekan tombol Buka.
+  useEffect(() => {
+    if (!showPassModal || pinOwner.length !== 6) return;
+    const timer = setTimeout(() => handleVerifikasiPIN(pinOwner), 160);
+    return () => clearTimeout(timer);
+    // handleVerifikasiPIN hanya membaca pinOwner/showPassModal yang sudah ada di deps.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pinOwner, showPassModal]);
 
   const toggleTheme = () => {
     const next = theme === 'dark' ? 'light' : 'dark';
@@ -418,7 +451,7 @@ export default function Home() {
 
   const pageDescription =
     userRole === 'KARYAWAN'
-      ? 'Prioritas antar dan jemput unit dalam satu daftar kerja.'
+      ? 'Dua lajur kerja: antar unit yang belum diantar, jemput unit yang sedang dipakai.'
       : activeTab === 'dashboard'
         ? 'Performa kas, piutang, dan gaji kurir pada periode terpilih.'
         : activeTab === 'form'
@@ -463,8 +496,8 @@ export default function Home() {
               </div>
             </div>
 
-            <h2 className="auth-title">Masuk ke Halaman</h2>
-            <p className="auth-sub">Pilih peran akses. Owner memerlukan PIN Untuk Masuk.</p>
+            <h2 className="auth-title">Masuk ke Aplikasi</h2>
+            <p className="auth-sub">Pilih peran akses. Owner memerlukan PIN untuk masuk.</p>
 
             <div className="role-list">
               <button className="role-card" onClick={() => handlePilihRole('OWNER')}>
@@ -511,37 +544,57 @@ export default function Home() {
 
       {/* MODAL PIN OWNER */}
       {showPassModal && (
-        <div className="modal-backdrop">
+        <div
+          className="modal-backdrop"
+          onClick={(e) =>
+            closeOnBackdrop(e, () => {
+              setShowPassModal(false);
+              setPinOwner('');
+              setPinError(false);
+            })
+          }
+        >
           <div className="modal-card" style={{ maxWidth: 380 }} role="dialog" aria-modal="true" aria-labelledby="pin-title">
             <div className="modal-title" id="pin-title">
               <KeyRound size={18} /> PIN Owner
             </div>
-            <p className="modal-sub">Masukkan PIN untuk membuka akses penuh.</p>
+            <p className="modal-sub">Masukkan PIN 6 digit — otomatis terbuka kalau benar.</p>
             <input
               className="pin-input"
               type="password"
               value={pinOwner}
-              onChange={(e) => setPinOwner(e.target.value)}
+              onChange={(e) => {
+                const digits = e.target.value.replace(/\D/g, '').slice(0, 6);
+                setPinError(false);
+                setPinOwner(digits);
+              }}
               inputMode="numeric"
               pattern="[0-9]*"
               maxLength={6}
               autoFocus
+              autoComplete="off"
+              aria-label="PIN Owner"
+              aria-invalid={pinError}
+              data-invalid={pinError}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') handleVerifikasiPIN();
               }}
             />
+            {pinError && (
+              <p className="pin-error" role="alert">
+                <CircleX size={14} /> PIN salah. Coba lagi.
+              </p>
+            )}
             <div className="modal-actions">
               <button
                 onClick={() => {
                   setShowPassModal(false);
                   setPinOwner('');
+                  setPinError(false);
                 }}
-                className="btn btn-ghost"
+                className="btn btn-ghost btn-block"
               >
                 <ArrowLeft size={15} /> Kembali
-              </button>
-              <button onClick={handleVerifikasiPIN} className="btn btn-primary">
-                <Lock size={15} /> Buka
               </button>
             </div>
           </div>
@@ -762,7 +815,10 @@ export default function Home() {
 
       {/* MODAL RINCIAN JOB KURIR */}
       {showDetailKurir && (
-        <div className="modal-backdrop">
+        <div
+          className="modal-backdrop"
+          onClick={(e) => closeOnBackdrop(e, () => setShowDetailKurir(false))}
+        >
           <div className="modal-card" role="dialog" aria-modal="true" aria-labelledby="kurir-detail-title">
             <div className="modal-title" id="kurir-detail-title">
               <Truck size={18} /> Rincian Job · {selectedKurir}
@@ -816,7 +872,10 @@ export default function Home() {
 
       {/* MODAL PELUNASAN KURIR */}
       {showPelunasanKurir && (
-        <div className="modal-backdrop">
+        <div
+          className="modal-backdrop"
+          onClick={(e) => closeOnBackdrop(e, () => setShowPelunasanKurir(false))}
+        >
           <div className="modal-card" style={{ maxWidth: 400 }} role="dialog" aria-modal="true" aria-labelledby="kurir-pay-title">
             <div className="modal-title" id="kurir-pay-title">
               <Banknote size={18} /> Pelunasan · {selectedKurir}
@@ -826,7 +885,7 @@ export default function Home() {
             <div
               style={{
                 border: '1px solid var(--line)',
-                background: 'rgba(8,13,19,.6)',
+                background: 'var(--surface-2)',
                 borderRadius: 'var(--radius)',
                 padding: 16,
               }}
@@ -868,7 +927,10 @@ export default function Home() {
 
       {/* MODAL HISTORI VENDOR */}
       {showVendorModal && (
-        <div className="modal-backdrop">
+        <div
+          className="modal-backdrop"
+          onClick={(e) => closeOnBackdrop(e, () => setShowVendorModal(false))}
+        >
           <div className="modal-card" role="dialog" aria-modal="true" aria-labelledby="vendor-title">
             <div className="modal-title" id="vendor-title">
               <Users size={18} /> Histori · {selectedVendor}
@@ -928,7 +990,10 @@ export default function Home() {
 
       {/* MODAL EDIT TRANSAKSI */}
       {showEditModal && editData && (
-        <div className="modal-backdrop">
+        <div
+          className="modal-backdrop"
+          onClick={(e) => closeOnBackdrop(e, () => setShowEditModal(false))}
+        >
           <div
             className="modal-card"
             style={{ maxWidth: 540, maxHeight: '90dvh' }}
@@ -1072,7 +1137,7 @@ export default function Home() {
                 style={{
                   border: '1px solid var(--line)',
                   borderRadius: 'var(--radius)',
-                  background: 'rgba(8,13,19,.5)',
+                  background: 'var(--surface-2)',
                   padding: 12,
                 }}
               >
@@ -1169,7 +1234,10 @@ export default function Home() {
 
       {/* MODAL KONFIRMASI HAPUS */}
       {showConfirmHapus && (
-        <div className="modal-backdrop">
+        <div
+          className="modal-backdrop"
+          onClick={(e) => closeOnBackdrop(e, () => setShowConfirmHapus(false))}
+        >
           <div className="modal-card" style={{ maxWidth: 360, textAlign: 'center' }} role="alertdialog" aria-modal="true">
             <div
               style={{
